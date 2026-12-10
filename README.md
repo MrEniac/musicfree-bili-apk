@@ -75,6 +75,12 @@ powershell -ExecutionPolicy Bypass -File desktop\scripts\build.ps1
   - 我的 = 入口行卡片（本地音乐 / 最近播放 / 我喜欢 / 下载管理）+ 圆形封面歌单卡片
   - 发现 = 三个圆形入口 + 热门曲目轮播 + 圆形封面横滑
   - 榜单 = 插件 `getTopLists` 的大卡片列表（封面 + 序号 + 名称 + 描述）
+- **B站多P（分P）选择**：歌曲「更多」面板里多一行「选择 B 站分P」（插件提供 `getVideoParts` 时才出现），
+  选中后弹出分P列表（`P2 第二P` 这样带标题），也可「恢复默认（不指定分P）」。
+  选中的分P写在条目自己的 `_biliPart` 字段上、**随本地歌单持久化**，
+  插件取流 / 取词时按这个分P走（安卓沙箱没有桌面版那套插件 KV 存储，所以不靠插件记）。
+  逻辑收在 `biliPart.ts`（能力探测 / 读写分P / 文案）+ `useBiliPartAction.ts`（动作），
+  `MusicItemOptionsPanel.tsx` 只挂一行入口。
 - **歌词打通**：App 给插件取词的预算是 10 秒，原插件回退路径最多 10 个候选 × 8–10 秒，慢网必超时 →「没歌词」；
   并且插件**成功返回空歌词**时 App 会写 24 小时负缓存，旧标记会让新版也一直没词。本仓库做了四件事：
   1. 取词提速补丁：回退搜索加 7 秒总预算、单请求超时降到 5 秒
@@ -97,6 +103,7 @@ overlay/
   src/app/bootstrap/         bundledPlaylist.ts（首启播种）+ bundledLyricReset.ts + bundledTheme.ts + 测试
   src/core/plugin/           随包插件在 App 沙箱里的编译 / 导入测试
   src/pages/home/            首页整份替换：奶绿品牌头 + 四个 Tab
+  src/widgets/overlays/      B站分P选择：biliPart.ts + useBiliPartAction.ts + 测试 + 面板里的一行入口
   patches/                   对上游源码的小改动（bootstrap 里加播种调用、eslint 忽略 android/）
   delete.txt                 被 overlay 整份替换掉、需要从上游删掉的旧文件清单
 scripts/
