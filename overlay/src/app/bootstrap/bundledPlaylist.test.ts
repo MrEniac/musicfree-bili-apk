@@ -234,6 +234,28 @@ describe('seedBundledPlaylist', () => {
         expect(mockedCreate).not.toHaveBeenCalled();
     });
 
+    it('没随包带歌单（读 assets 抛错）：不建歌单、不写标记', async () => {
+        mockedReadAssets.mockImplementation(async (path: string) => {
+            if (path.endsWith('bilibili.js')) {
+                return BILI_SOURCE;
+            }
+            if (path.endsWith('playlistout-bili.js')) {
+                return PLAYLIST_PLUGIN_SOURCE;
+            }
+            throw new Error('asset not found: ' + path);
+        });
+
+        await seedBundledPlaylist();
+
+        expect(importPlaylist).not.toHaveBeenCalled();
+        expect(mockedCreate).not.toHaveBeenCalled();
+        expect(mockedWriteFile).not.toHaveBeenCalledWith(
+            FLAG,
+            expect.anything(),
+            expect.anything(),
+        );
+    });
+
     it('导入抛错：静默失败、不写标记', async () => {
         importPlaylist.mockRejectedValueOnce(new Error('boom'));
 

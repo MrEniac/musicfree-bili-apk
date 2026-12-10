@@ -24,6 +24,10 @@ git -C "$SRC" submodule update --init --recursive
 echo "== 套 overlay =="
 mkdir -p "$SRC/android/app/src/main/assets/bundled"
 cp -f "$ROOT"/overlay/assets/bundled/* "$SRC/android/app/src/main/assets/bundled/"
+# 个人歌单不入库：没有 playlist.json 就不播种歌单（App 侧静默跳过），插件照常内置
+if [ ! -f "$ROOT/overlay/assets/bundled/playlist.json" ]; then
+    echo "  !! 没有 overlay/assets/bundled/playlist.json：本次 APK 不会自动播种歌单（格式见 overlay/assets/playlist.example.json）"
+fi
 # overlay/src 整棵覆盖到上游 src（新增 / 整份替换的页面都在这里）
 mkdir -p "$SRC/src"
 cp -rf "$ROOT"/overlay/src/. "$SRC/src/"

@@ -85,7 +85,13 @@ async function importBundledPlaylist(
     if (plugin.state !== 'ready') {
         return null;
     }
-    const raw = await readFileAssets(PLAYLIST_ASSET);
+    let raw: string;
+    try {
+        raw = await readFileAssets(PLAYLIST_ASSET);
+    } catch {
+        // 没随包带歌单（公开构建 / 仓库不提交个人歌单）：静默跳过，用户自己导入
+        return null;
+    }
     try {
         return await plugin.methods.importPlaylist(raw);
     } catch {

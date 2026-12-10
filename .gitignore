@@ -25,3 +25,6 @@ keystore.properties
 # 系统杂项
 .DS_Store
 Thumbs.db
+
+# 个人歌单不入库（构建时自备；格式见 overlay/assets/playlist.example.json）
+overlay/assets/bundled/playlist.json

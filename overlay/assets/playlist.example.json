@@ -1,0 +1,21 @@
+{
+  "_playlistoutBili": true,
+  "name": "示例歌单（请替换成你自己的）",
+  "exportedAt": "2026-01-01T00:00:00.000Z",
+  "tracks": [
+    {
+      "title": "示例曲目 1",
+      "artist": "示例歌手",
+      "album": "示例视频标题（导入后显示为专辑）",
+      "duration": 240,
+      "artwork": "https://i0.hdslb.com/bfs/archive/000000000000000000000000000000000000000000.jpg",
+      "bvid": "BV1xxxxxxxxx",
+      "cid": 1000000000,
+      "_playlistout": {
+        "originalId": "示例原平台 ID",
+        "originalPlatform": "qqmusic",
+        "videoTitle": "示例视频标题"
+      }
+    }
+  ]
+}

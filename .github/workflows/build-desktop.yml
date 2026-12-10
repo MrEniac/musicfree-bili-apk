@@ -1,0 +1,52 @@
+name: Build Desktop (Windows)
+
+# 桌面版构建只在手动触发时跑（Windows runner 较贵，且安装包需要 Inno Setup）
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: 上游 MusicFreeDesktop 的 ref（留空用 desktop/config/upstream.txt）
+        required: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 准备源码（上游 + overlay）
+        run: bash desktop/scripts/prepare.sh ${{ inputs.upstream_ref }}
+
+      - name: 安装依赖
+        working-directory: desktop/.work/src
+        run: npm ci --no-audit --no-fund
+
+      - name: 门禁（lint / test）
+        working-directory: desktop/.work/src
+        run: |
+          npm run lint
+          npm run test
+
+      - name: 打包（electron-forge package）
+        working-directory: desktop/.work/src
+        run: npm run package
+
+      - name: 打免安装 zip
+        shell: pwsh
+        run: |
+          $ver = (Get-Content desktop/.work/src/package.json -Raw | ConvertFrom-Json).version
+          New-Item -ItemType Directory -Path desktop/dist -Force | Out-Null
+          Compress-Archive -Path desktop/.work/src/out/MusicFree-win32-x64 `
+            -DestinationPath "desktop/dist/MusicFree-$ver-win32-x64-portable.zip" -Force
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: musicfree-bili-desktop
+          path: desktop/dist/*.zip
+          retention-days: 30

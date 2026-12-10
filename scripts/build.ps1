@@ -1,4 +1,4 @@
-# 一键构建（Windows）：prepare → 依赖 → 校验 → 门禁 → 打包 → 产物到 dist\
+﻿# 一键构建（Windows）：prepare → 依赖 → 校验 → 门禁 → 打包 → 产物到 dist\
 # 用法：powershell -ExecutionPolicy Bypass -File scripts\build.ps1 [-Abis arm64-v8a,x86_64]
 # 可选环境变量：
 #   NINJA_JOBS=2                限制原生编译并发（本机内存紧张时用）

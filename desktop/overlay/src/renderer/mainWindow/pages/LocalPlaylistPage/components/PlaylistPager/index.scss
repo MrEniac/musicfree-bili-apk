@@ -1,0 +1,19 @@
+// ============================================================================
+// .playlist-pager — 歌单分页控件
+// ============================================================================
+//
+// 居中一行：上一页 / 页码 / 下一页
+
+.playlist-pager {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-3);
+    padding: var(--space-3) 0;
+
+    &__indicator {
+        font-size: var(--text-caption-size);
+        color: var(--color-text-secondary);
+        font-variant-numeric: tabular-nums;
+    }
+}

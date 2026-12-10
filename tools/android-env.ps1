@@ -1,4 +1,4 @@
-# 构建环境（Windows）：只负责把 Android SDK 路径指对，其余按需覆盖
+﻿# 构建环境（Windows）：只负责把 Android SDK 路径指对，其余按需覆盖
 # 用法：. .\tools\android-env.ps1
 $Root = Split-Path -Parent $PSScriptRoot
 

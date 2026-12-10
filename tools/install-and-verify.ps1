@@ -1,4 +1,4 @@
-# 装 APK 到真机并采集「首启播种」证据（需要手机已开 USB 调试并授权）
+﻿# 装 APK 到真机并采集「首启播种」证据（需要手机已开 USB 调试并授权）
 # 用法：powershell -ExecutionPolicy Bypass -File tools\install-and-verify.ps1
 #   可选参数：-Apk <apk 路径>  -KeepData（不清数据，保留已装应用）
 param(

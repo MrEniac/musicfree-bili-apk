@@ -38,10 +38,24 @@ function assert(cond, message) {
     console.log('app root:', appRoot);
     console.log('plugin:', plugin.platform, plugin.version);
 
+    // 歌单是个人数据，不入库：没有 overlay/assets/bundled/playlist.json 时只校验插件本身
+    if (!fs.existsSync(playlistPath)) {
+        console.log(
+            '\n[skip] 没有内置歌单（playlist.json 不在仓库里），跳过歌单 / 取流 / 歌词校验',
+        );
+        console.log('       要校验自己的歌单：把它放到 overlay/assets/bundled/playlist.json 后重跑');
+        console.log('\nPLUGIN LOADED OK');
+        return;
+    }
+
     const raw = fs.readFileSync(playlistPath, 'utf8');
+    const expectedCount = JSON.parse(raw).tracks.length;
     const items = await plugin.importMusicSheet(raw);
     console.log('\n[importMusicSheet] 导入曲目数 =', items.length);
-    assert(items.length === 1563, '曲目数 1563（与歌单 JSON 一致）');
+    assert(
+        items.length === expectedCount,
+        `曲目数 ${expectedCount}（与歌单 JSON 一致）`,
+    );
     assert(
         items.every(
             it =>

@@ -1,0 +1,141 @@
+// ============================================================================
+// BiliCard — B 站视频卡片与网格样式
+// ============================================================================
+//
+// 参考 biu 的「音乐推荐」页卡片：
+//   封面（底部渐变浮层显示播放量 / 时长）+ 悬停播放按钮 + 标题 + UP 主
+
+.b-bili-card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: var(--space-5) var(--space-4);
+
+    &--square {
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    }
+}
+
+.b-bili-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+    cursor: pointer;
+    border-radius: var(--radius-card);
+    outline: none;
+
+    &:focus-visible {
+        box-shadow: var(--focus-ring);
+    }
+
+    &__cover {
+        position: relative;
+        aspect-ratio: 16 / 10;
+        border-radius: var(--radius-card);
+        overflow: hidden;
+        background-color: var(--color-bg-surface-raised);
+
+        &--square {
+            aspect-ratio: 1 / 1;
+        }
+    }
+
+    &__cover-img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        transition: transform var(--duration-normal) var(--ease-standard);
+    }
+
+    &__cover-placeholder {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        height: 100%;
+        color: var(--color-text-muted);
+    }
+
+    &__cover-meta {
+        position: absolute;
+        inset-inline: 0;
+        bottom: 0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-2);
+        padding: var(--space-5) var(--space-2) var(--space-2);
+        // 底部渐变，保证白字可读（封面内容不确定，属于必要的固定值）
+        background: linear-gradient(to top, rgba(0, 0, 0, 0.85), rgba(0, 0, 0, 0.4), transparent);
+        font-size: var(--text-caption-size);
+        color: #fff;
+        font-variant-numeric: tabular-nums;
+    }
+
+    &__cover-views {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    &__cover-duration {
+        flex-shrink: 0;
+    }
+
+    &__cover-play {
+        position: absolute;
+        right: var(--space-2);
+        bottom: var(--space-8);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 40px;
+        height: 40px;
+        border-radius: var(--radius-pill);
+        background-color: var(--color-fill-brand);
+        color: var(--color-text-on-brand);
+        box-shadow: var(--shadow-lg);
+        opacity: 0;
+        transition: opacity var(--duration-normal) var(--ease-standard);
+    }
+
+    &:hover &__cover-play,
+    &:focus-visible &__cover-play {
+        opacity: 1;
+    }
+
+    &:hover &__cover-img {
+        transform: scale(1.04);
+    }
+
+    &__title {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
+        font-size: var(--text-body-size);
+        color: var(--color-text-primary);
+        line-height: 1.4;
+        transition: color var(--duration-fast) var(--ease-standard);
+    }
+
+    &:hover &__title {
+        color: var(--color-fill-brand);
+    }
+
+    &__author {
+        display: flex;
+        align-items: center;
+        gap: var(--space-1);
+        min-width: 0;
+        font-size: var(--text-caption-size);
+        color: var(--color-text-secondary);
+
+        span {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+    }
+}
