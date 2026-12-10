@@ -2,7 +2,7 @@
  * 首页「发现 / 排行榜」的数据源：直接接插件已有的 B站接口（getTopLists / getTopListDetail）
  * 优先用随包的「PlaylistOut→B站」插件，没有就退到任意支持榜单的插件
  */
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
 import { pluginQueryKey, usePlugins } from '@/core/plugin';
@@ -65,4 +65,28 @@ export function flattenTopLists(
     groups: PlaylistGroup[] | undefined,
 ): PlaylistItemBase[] {
     return (groups ?? []).flatMap(group => group.data ?? []);
+}
+
+/**
+ * 每个榜单取首页第一首的封面：榜单本身没有封面字段，
+ * 卡片图与详情页头部图都靠它（详情页头部读 item.artwork / 详情 topListItem.artwork）
+ */
+export function useTopListCovers(
+    plugin: Plugin | undefined,
+    items: readonly PlaylistItemBase[],
+) {
+    return useQueries({
+        queries: items.map(item => ({
+            queryKey: pluginQueryKey(
+                plugin?.platform,
+                'home',
+                'topListCover',
+                plugin?.hash,
+                item.id,
+            ),
+            queryFn: () => plugin!.methods.getTopListDetail(item, 1),
+            enabled: plugin !== undefined,
+            staleTime: 5 * 60 * 1000,
+        })),
+    });
 }

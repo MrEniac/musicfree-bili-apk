@@ -1,16 +1,26 @@
 diff --git a/src/app/bootstrap/index.ts b/src/app/bootstrap/index.ts
-index 4b4651b..3168a78 100644
+index 4b4651b..28025ab 100644
 --- a/src/app/bootstrap/index.ts
 +++ b/src/app/bootstrap/index.ts
-@@ -22,6 +22,7 @@ import { isLocalPlatform } from '@/utils/media';
+@@ -22,6 +22,8 @@ import { isLocalPlatform } from '@/utils/media';
  
  import { assembleContainer } from '../container';
  
 +import { seedBundledPlaylist } from './bundledPlaylist';
++import { seedBundledTheme } from './bundledTheme';
  import { syncCustomNotificationButtons } from './customNotificationButtons';
  import { activateDeepLinkHandling, captureDeepLinks } from './deepLinkHandler';
  import { installErrorHandlers } from './errorHandlers';
-@@ -84,6 +85,12 @@ export async function bootstrap(): Promise<void> {
+@@ -49,6 +51,8 @@ export async function bootstrap(): Promise<void> {
+     installErrorHandlers();
+     // 首个 await 前同步恢复主题并建立订阅，避免首屏先画默认主题；文件对账由内部后台启动
+     activateTheme();
++    // 内置主题播种：品牌绿要赶在首屏之前生效，故紧跟主题恢复；内部恒 resolve，这里不 await
++    seedBundledTheme().catch(() => undefined);
+     captureDeepLinks();
+     // 定时关闭：只注册内存订阅（不依赖 player.setup），故紧跟装配——
+     // 首个 await 后用户已可能触发定时，此时订阅必须已建立，否则等待态无人收口
+@@ -84,6 +88,12 @@ export async function bootstrap(): Promise<void> {
      } catch {
          // setup 失败不挡启动：列表为空，用户可重试；下轮启动再对账
      }
