@@ -1,0 +1,25 @@
+diff --git a/src/app/bootstrap/index.ts b/src/app/bootstrap/index.ts
+index 4b4651b..3168a78 100644
+--- a/src/app/bootstrap/index.ts
++++ b/src/app/bootstrap/index.ts
+@@ -22,6 +22,7 @@ import { isLocalPlatform } from '@/utils/media';
+ 
+ import { assembleContainer } from '../container';
+ 
++import { seedBundledPlaylist } from './bundledPlaylist';
+ import { syncCustomNotificationButtons } from './customNotificationButtons';
+ import { activateDeepLinkHandling, captureDeepLinks } from './deepLinkHandler';
+ import { installErrorHandlers } from './errorHandlers';
+@@ -84,6 +85,12 @@ export async function bootstrap(): Promise<void> {
+     } catch {
+         // setup 失败不挡启动：列表为空，用户可重试；下轮启动再对账
+     }
++    try {
++        // 内置资源播种：首次启动装随包携带的 B站音源插件，并把内置歌单导入成歌单
++        await seedBundledPlaylist();
++    } catch {
++        // 播种失败（存储不可写 / 插件编译失败 / 导入抛错）不拖垮启动：用户仍可手动安装导入
++    }
+     try {
+         // 插件就绪后启动 player；会话恢复的自动续播依赖插件解析音源
+         await player.setup();

@@ -1,0 +1,33 @@
+// Gradle init script（仅本机构建用，不进仓库）：
+// 1) 把所有 Android 子项目（含 node_modules 三方库）的 CMake 版本统一到 rootProject.ext.cmakeVersion
+//    三方库不指定时 AGP 用默认 3.22.1（自带 ninja 1.10.2），Windows 上超长对象路径会直接失败
+// 2) 把 .cxx 中间目录挪到工作区根下的 cxx/，缩短路径，避免 ninja 的 260 字符硬限制
+gradle.allprojects { proj ->
+    proj.afterEvaluate {
+        try {
+            def androidExt = proj.extensions.findByName('android')
+            if (androidExt == null) {
+                return
+            }
+            def cmake = androidExt.externalNativeBuild?.cmake
+            if (cmake == null) {
+                return
+            }
+            def want = proj.rootProject.ext.cmakeVersion
+            if (want != null && cmake.version != want) {
+                println "[force-cmake] ${proj.name}: cmake ${cmake.version} -> ${want}"
+                cmake.version = want
+            }
+            def staging = new File(proj.rootProject.projectDir.parentFile.parentFile, 'cxx')
+            if (cmake.buildStagingDirectory != staging) {
+                println "[force-cmake] ${proj.name}: staging -> ${staging}"
+                cmake.buildStagingDirectory = staging
+            }
+            // 关掉原生库的调试信息：skia 的几个 TU 带 -g 编译时单进程能吃掉 5GB+，本机内存不够直接 LLVM ERROR: out of memory
+            cmake.arguments '-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O2 -g0 -DNDEBUG',
+                    '-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O2 -g0 -DNDEBUG'
+        } catch (Throwable ignored) {
+            // 没有原生构建的模块直接跳过
+        }
+    }
+}

@@ -1,0 +1,27 @@
+# 构建产物与中间目录
+.work/
+dist/
+
+# 依赖与缓存
+node_modules/
+.npm-cache/
+.pnpm-store/
+.gradle/
+.android-sdk/
+.android-user/
+.android-home/
+.avd/
+.localappdata/
+.profile/
+.jna/
+.jna-prefab/
+tmp/
+
+# 签名材料绝不入库
+*.keystore
+*.jks
+keystore.properties
+
+# 系统杂项
+.DS_Store
+Thumbs.db

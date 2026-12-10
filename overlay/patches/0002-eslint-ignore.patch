@@ -1,0 +1,14 @@
+diff --git a/.eslintrc.js b/.eslintrc.js
+index 3f87723..f36b84e 100644
+--- a/.eslintrc.js
++++ b/.eslintrc.js
+@@ -3,7 +3,8 @@ module.exports = {
+     extends: '@react-native',
+     plugins: ['import'],
+     // 生成文件（如 icons.generated.ts）只受 tsc/depcruise 约束，不进 eslint
+-    ignorePatterns: ['*.generated.ts'],
++    // android/ 整目录同理：原生工程 + 构建产物 + 随包携带的第三方插件源码，都不是本仓库的 lint 对象
++    ignorePatterns: ['*.generated.ts', 'android/**'],
+     rules: {
+         // import 分组排序：内置 → 第三方 → @/ 内部 → 相对，组间空行 + 组内字母序
+         'import/order': [
