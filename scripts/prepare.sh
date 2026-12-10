@@ -24,13 +24,31 @@ git -C "$SRC" submodule update --init --recursive
 echo "== 套 overlay =="
 mkdir -p "$SRC/android/app/src/main/assets/bundled"
 cp -f "$ROOT"/overlay/assets/bundled/* "$SRC/android/app/src/main/assets/bundled/"
-cp -f "$ROOT/overlay/src/app/bootstrap/bundledPlaylist.ts" "$SRC/src/app/bootstrap/"
-cp -f "$ROOT/overlay/src/app/bootstrap/bundledPlaylist.test.ts" "$SRC/src/app/bootstrap/"
-cp -f "$ROOT/overlay/src/core/plugin/bundledPluginSandbox.test.ts" "$SRC/src/core/plugin/"
+# overlay/src 整棵覆盖到上游 src（新增 / 整份替换的页面都在这里）
+mkdir -p "$SRC/src"
+cp -rf "$ROOT"/overlay/src/. "$SRC/src/"
+
+# overlay 整份替换页面后，上游里被替掉的旧文件要删掉（清单见 overlay/delete.txt）
+if [ -f "$ROOT/overlay/delete.txt" ]; then
+    while IFS= read -r path; do
+        [ -z "$path" ] && continue
+        if [ -e "$SRC/$path" ]; then
+            rm -f "$SRC/$path"
+            echo "  delete $path"
+        fi
+    done < "$ROOT/overlay/delete.txt"
+    # 删空目录顺手清掉
+    find "$SRC/src/pages/home" -type d -empty -delete 2>/dev/null || true
+fi
 
 for patch in "$ROOT"/overlay/patches/*.patch; do
     echo "  apply $(basename "$patch")"
-    git -C "$SRC" apply --whitespace=nowarn "$patch"
+    # 幂等：补丁已打过就跳过（重复跑 prepare 不该失败）
+    if git -C "$SRC" apply --check --whitespace=nowarn "$patch" >/dev/null 2>&1; then
+        git -C "$SRC" apply --whitespace=nowarn "$patch"
+    else
+        echo "    (已应用，跳过)"
+    fi
 done
 
 echo "== 完成：$SRC =="

@@ -4,7 +4,7 @@ param([string]$Ref = '')
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
-$lines = Get-Content "$Root\config\upstream.txt"
+$lines = Get-Content (Join-Path $Root 'config\upstream.txt')
 $UpstreamUrl = $lines[0].Trim()
 if (-not $Ref) { $Ref = $lines[1].Trim() }
 
@@ -23,16 +23,41 @@ if (Test-Path (Join-Path $Src '.git')) {
 git -C $Src submodule update --init --recursive
 
 Write-Host '== 套 overlay =='
-$assets = Join-Path $Src 'android\app\src\main\assets\bundled'
-New-Item -ItemType Directory -Path $assets -Force | Out-Null
-Copy-Item "$Root\overlay\assets\bundled\*" $assets -Force
-Copy-Item "$Root\overlay\src\app\bootstrap\bundledPlaylist.ts" (Join-Path $Src 'src\app\bootstrap') -Force
-Copy-Item "$Root\overlay\src\app\bootstrap\bundledPlaylist.test.ts" (Join-Path $Src 'src\app\bootstrap') -Force
-Copy-Item "$Root\overlay\src\core\plugin\bundledPluginSandbox.test.ts" (Join-Path $Src 'src\core\plugin') -Force
+$assetsDir = Join-Path $Src 'android\app\src\main\assets\bundled'
+New-Item -ItemType Directory -Path $assetsDir -Force | Out-Null
+Copy-Item (Join-Path $Root 'overlay\assets\bundled\*') $assetsDir -Force
 
-Get-ChildItem "$Root\overlay\patches\*.patch" | ForEach-Object {
-    Write-Host "  apply $($_.Name)"
-    git -C $Src apply --whitespace=nowarn $_.FullName
+# overlay\src 整棵覆盖到上游 src（新增 / 整份替换的页面都在这里）
+$overlaySrc = Join-Path $Root 'overlay\src'
+Copy-Item (Join-Path $overlaySrc '*') (Join-Path $Src 'src') -Recurse -Force
+
+# 被 overlay 整份替换掉的上游旧文件要删掉（清单见 overlay\delete.txt）
+$deleteFile = Join-Path $Root 'overlay\delete.txt'
+if (Test-Path -LiteralPath $deleteFile) {
+    foreach ($rel in (Get-Content -LiteralPath $deleteFile)) {
+        if (-not $rel.Trim()) { continue }
+        $target = Join-Path $Src $rel.Trim()
+        if (Test-Path -LiteralPath $target) {
+            Remove-Item -LiteralPath $target -Force
+            Write-Host "  delete $rel"
+        }
+    }
+}
+
+foreach ($patch in (Get-ChildItem (Join-Path $Root 'overlay\patches') -Filter '*.patch')) {
+    Write-Host "  apply $($patch.Name)"
+    # 幂等：补丁已打过就跳过（重复跑 prepare 不该失败）
+    # --check 失败会往 stderr 写「patch does not apply」，Stop 模式下会变成终止错误，这里临时放宽
+    $prevPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'SilentlyContinue'
+    git -C $Src apply --check --whitespace=nowarn $patch.FullName | Out-Null
+    $canApply = $LASTEXITCODE -eq 0
+    $ErrorActionPreference = $prevPreference
+    if ($canApply) {
+        git -C $Src apply --whitespace=nowarn $patch.FullName
+    } else {
+        Write-Host '    (already applied, skip)'
+    }
 }
 
 Write-Host "== 完成：$Src =="

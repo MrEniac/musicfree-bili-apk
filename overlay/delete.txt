@@ -1,0 +1,7 @@
+src/pages/home/components/EntryCards.tsx
+src/pages/home/components/HistoryEntryCard.tsx
+src/pages/home/components/HomeEntries.tsx
+src/pages/home/components/PlaylistTabs.tsx
+src/pages/home/components/SearchEntry.tsx
+src/pages/home/lib/entryGrid.ts
+src/pages/home/lib/entryGrid.test.ts

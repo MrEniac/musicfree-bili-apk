@@ -2,32 +2,42 @@
 // 1) 把所有 Android 子项目（含 node_modules 三方库）的 CMake 版本统一到 rootProject.ext.cmakeVersion
 //    三方库不指定时 AGP 用默认 3.22.1（自带 ninja 1.10.2），Windows 上超长对象路径会直接失败
 // 2) 把 .cxx 中间目录挪到工作区根下的 cxx/，缩短路径，避免 ninja 的 260 字符硬限制
+// 3) 限制 Metro 打包 worker 数：本机提交内存（virtual）紧张，worker 多了会在 DataCloneError / OOM 处崩
+//    可用环境变量 MUSICFREE_MAX_WORKERS 覆盖（缺省 2）
 gradle.allprojects { proj ->
     proj.afterEvaluate {
         try {
             def androidExt = proj.extensions.findByName('android')
-            if (androidExt == null) {
-                return
+            if (androidExt != null) {
+                def cmake = androidExt.externalNativeBuild?.cmake
+                if (cmake != null) {
+                    def want = proj.rootProject.ext.cmakeVersion
+                    if (want != null && cmake.version != want) {
+                        println "[force-cmake] ${proj.name}: cmake ${cmake.version} -> ${want}"
+                        cmake.version = want
+                    }
+                    def staging = new File(proj.rootProject.projectDir.parentFile.parentFile, 'cxx')
+                    if (cmake.buildStagingDirectory != staging) {
+                        println "[force-cmake] ${proj.name}: staging -> ${staging}"
+                        cmake.buildStagingDirectory = staging
+                    }
+                    // 关掉原生库的调试信息：skia 的几个 TU 带 -g 编译时单进程能吃掉 5GB+，本机内存不够直接 LLVM ERROR: out of memory
+                    cmake.arguments '-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O2 -g0 -DNDEBUG',
+                            '-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O2 -g0 -DNDEBUG'
+                }
             }
-            def cmake = androidExt.externalNativeBuild?.cmake
-            if (cmake == null) {
-                return
+
+            def reactExt = proj.extensions.findByName('react')
+            if (reactExt != null) {
+                def workers = System.getenv('MUSICFREE_MAX_WORKERS') ?: '2'
+                def current = reactExt.extraPackagerArgs ?: []
+                if (!current.contains('--max-workers')) {
+                    reactExt.extraPackagerArgs = current + ['--max-workers', workers]
+                    println "[force-cmake] ${proj.name}: metro --max-workers ${workers}"
+                }
             }
-            def want = proj.rootProject.ext.cmakeVersion
-            if (want != null && cmake.version != want) {
-                println "[force-cmake] ${proj.name}: cmake ${cmake.version} -> ${want}"
-                cmake.version = want
-            }
-            def staging = new File(proj.rootProject.projectDir.parentFile.parentFile, 'cxx')
-            if (cmake.buildStagingDirectory != staging) {
-                println "[force-cmake] ${proj.name}: staging -> ${staging}"
-                cmake.buildStagingDirectory = staging
-            }
-            // 关掉原生库的调试信息：skia 的几个 TU 带 -g 编译时单进程能吃掉 5GB+，本机内存不够直接 LLVM ERROR: out of memory
-            cmake.arguments '-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O2 -g0 -DNDEBUG',
-                    '-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O2 -g0 -DNDEBUG'
         } catch (Throwable ignored) {
-            // 没有原生构建的模块直接跳过
+            // 没有原生构建 / 没有 react 扩展的模块直接跳过
         }
     }
 }
