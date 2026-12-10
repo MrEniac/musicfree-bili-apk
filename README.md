@@ -1,7 +1,7 @@
 # MusicFree · B站歌单内置版（安卓版 overlay 仓库）
 
 给官方 [MusicFree](https://github.com/maotoumao/MusicFree) **安卓版**打一个「开箱即用」的包：
-APK 里内置 B站音源插件 + 你的 1563 首歌单，**首次启动自动装插件、自动导入歌单**，
+APK 里内置 B站音源插件 +  1563 首歌单，**首次启动自动装插件、自动导入歌单**，
 首页换成参考 [MusicLake](https://github.com/caiyonglong/MusicLake) 的布局 + 「明前奶绿」配色。
 
 > **MusicFree 还有 Windows 桌面版**（[MusicFreeDesktop](https://github.com/maotoumao/MusicFreeDesktop)）。
