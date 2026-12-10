@@ -32,7 +32,7 @@ describe('bundled playlist plugin in app sandbox', () => {
 
     it('编译成功且平台名 / 版本稳定', () => {
         expect(definition.platform).toBe('PlaylistOut→B站');
-        expect(definition.version).toBe('1.15.0');
+        expect(definition.version).toBe('1.15.1');
     });
 
     it('被识别为支持导入歌单 / 取流 / 歌词', () => {

@@ -1,17 +1,18 @@
 diff --git a/src/app/bootstrap/index.ts b/src/app/bootstrap/index.ts
-index 4b4651b..28025ab 100644
+index 4b4651b..a022964 100644
 --- a/src/app/bootstrap/index.ts
 +++ b/src/app/bootstrap/index.ts
-@@ -22,6 +22,8 @@ import { isLocalPlatform } from '@/utils/media';
+@@ -22,6 +22,9 @@ import { isLocalPlatform } from '@/utils/media';
  
  import { assembleContainer } from '../container';
  
++import { resetBundledLyricMisses } from './bundledLyricReset';
 +import { seedBundledPlaylist } from './bundledPlaylist';
 +import { seedBundledTheme } from './bundledTheme';
  import { syncCustomNotificationButtons } from './customNotificationButtons';
  import { activateDeepLinkHandling, captureDeepLinks } from './deepLinkHandler';
  import { installErrorHandlers } from './errorHandlers';
-@@ -49,6 +51,8 @@ export async function bootstrap(): Promise<void> {
+@@ -49,6 +52,8 @@ export async function bootstrap(): Promise<void> {
      installErrorHandlers();
      // 首个 await 前同步恢复主题并建立订阅，避免首屏先画默认主题；文件对账由内部后台启动
      activateTheme();
@@ -20,13 +21,15 @@ index 4b4651b..28025ab 100644
      captureDeepLinks();
      // 定时关闭：只注册内存订阅（不依赖 player.setup），故紧跟装配——
      // 首个 await 后用户已可能触发定时，此时订阅必须已建立，否则等待态无人收口
-@@ -84,6 +88,12 @@ export async function bootstrap(): Promise<void> {
+@@ -84,6 +89,14 @@ export async function bootstrap(): Promise<void> {
      } catch {
          // setup 失败不挡启动：列表为空，用户可重试；下轮启动再对账
      }
 +    try {
-+        // 内置资源播种：首次启动装随包携带的 B站音源插件，并把内置歌单导入成歌单
++        // 内置资源播种：装内置插件（每次启动核对源码是否变了）+ 首次导入内置歌单
 +        await seedBundledPlaylist();
++        // 历史「无歌词」负缓存清一次：旧插件 / 慢网留下的标记会让新版也一直没歌词
++        await resetBundledLyricMisses();
 +    } catch {
 +        // 播种失败（存储不可写 / 插件编译失败 / 导入抛错）不拖垮启动：用户仍可手动安装导入
 +    }

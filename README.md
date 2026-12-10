@@ -27,6 +27,9 @@ scripts/
 tools/
   verify-plugin.cjs          歌单插件 + 歌单离线验证（1563 首 / 取流 / 歌词）
   verify-bilibili-plugin.cjs 官方 bilibili 插件离线验证
+  verify-lyric-timing.cjs    量插件取词耗时，对照 App 的 10 秒取词预算
+  patch-lyric-speed.cjs      给插件打「取词提速」补丁（候选 / 总预算 / 单请求超时 / 版本号）
+  patch-lyric-budget.cjs     补丁二：预算耗尽抛错，避免 App 写 24 小时「无歌词」负缓存
   install-and-verify.ps1     真机一键装包 + 打印播种证据（仓库验证走真机，不依赖模拟器）
   android-env.ps1            Windows 构建环境
   force-cmake-version.gradle Windows 专用 init 脚本（统一 cmake 版本 / 挪 .cxx / 关调试信息 / 限 Metro worker）
@@ -45,6 +48,21 @@ tools/
 配色取自「明前奶绿」：深橄榄绿来自 LAPLACE 站点截图的主色聚类，
 奶绿 `#EFFEE3` 来自官方聊天浮层 [laplace-live/chat-overlay](https://github.com/laplace-live/chat-overlay) 的用户名色。
 「发现」Tab 文案上游没有对应 i18n key，按需求直接写中文，没有新增三语言 key。
+
+## 歌词是怎么打通的
+
+App 给插件取词的预算是 **10 秒**（`core/lyric` 的 `LYRIC_FETCH_TIMEOUT_MS`），而插件的回退路径原来最多
+10 个候选 ×（搜索 + 取词）、单请求 8–10 秒——慢网下必然超时，App 里就表现为「没歌词」。
+另外 App 在插件**成功返回空歌词**时会写 24 小时「无歌词」负缓存，旧版本留下的标记会让新版也一直没词。
+
+本仓库的 overlay 做了三件事：
+
+1. **插件提速补丁**（`tools/patch-lyric-speed.cjs`）：回退搜索加 7 秒总预算、单请求超时降到 5 秒、版本号升到 1.15.1
+2. **预算耗尽抛错**（`tools/patch-lyric-budget.cjs`）：超时没拿到词时抛错，App 就不会写负缓存、下次播放重试
+3. **首启清一次负缓存**（`src/app/bootstrap/bundledLyricReset.ts`）：删掉 `lyric/cache-v3/*.none`
+4. **插件每次启动核对**（`bundledPlaylist.ts`）：内置插件源码变了（按 SHA-256 判定）就覆盖安装——换插件不用重装 App
+
+实测（`node tools/verify-lyric-timing.cjs`）：带原平台 ID 0.35–0.9 秒拿到歌词；纯 B站条目回退 2.2 秒拿到歌词。
 
 ## 怎么更新
 

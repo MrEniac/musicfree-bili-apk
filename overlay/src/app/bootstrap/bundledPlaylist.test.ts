@@ -1,5 +1,5 @@
 /**
- * 内置资源播种（bundledPlaylist）：首次启动装内置插件 + 建歌单导入内置曲目
+ * 内置资源播种（bundledPlaylist）：核对内置插件 +（首次）建歌单导入内置曲目
  * 只验证编排顺序与「失败不写标记、下轮可重试」；插件解析逻辑由 tools/verify-plugin.cjs 单独跑
  */
 import {
@@ -8,6 +8,8 @@ import {
     unlink,
     writeFile,
 } from '@dr.pogodin/react-native-fs';
+import CryptoJS from 'crypto-js';
+
 
 import { playlist } from '@/core/playlist';
 import { pluginManager } from '@/core/plugin';
@@ -16,7 +18,11 @@ import { seedBundledPlaylist } from './bundledPlaylist';
 
 import type { MusicItem } from '@/types';
 
-const PLUGIN_SOURCE = 'module.exports = { platform: "PlaylistOut→B站" };';
+const BILI_SOURCE = 'module.exports = { platform: "bilibili" };';
+const PLAYLIST_PLUGIN_SOURCE =
+    'module.exports = { platform: "PlaylistOut→B站" };';
+const BILI_HASH = CryptoJS.SHA256(BILI_SOURCE).toString();
+const PLAYLIST_PLUGIN_HASH = CryptoJS.SHA256(PLAYLIST_PLUGIN_SOURCE).toString();
 const PLAYLIST_JSON = '{"_playlistoutBili":true,"tracks":[]}';
 const FLAG = '/base/bundled-playlist.done';
 const BILI_TMP = '/base/bundled-bilibili.js';
@@ -50,6 +56,7 @@ jest.mock('@/core/plugin', () => ({
     pluginManager: {
         installFromFile: jest.fn(),
         getByPlatform: jest.fn(),
+        getAll: jest.fn(() => []),
     },
 }));
 
@@ -73,14 +80,21 @@ const mockedWriteFile = writeFile as jest.MockedFunction<typeof writeFile>;
 const mockedUnlink = unlink as jest.MockedFunction<typeof unlink>;
 const mockedInstall = pluginManager.installFromFile as jest.Mock;
 const mockedGetByPlatform = pluginManager.getByPlatform as jest.Mock;
+const mockedGetAll = pluginManager.getAll as jest.Mock;
 const mockedGetLocalPlaylists = playlist.getLocalPlaylists as jest.Mock;
 const mockedCreate = playlist.createLocalPlaylist as jest.Mock;
 const mockedAdd = playlist.addMusicToLocalPlaylist as jest.Mock;
 
 function setAssets(): void {
-    mockedReadAssets.mockImplementation(async (path: string) =>
-        path.endsWith('.js') ? PLUGIN_SOURCE : PLAYLIST_JSON,
-    );
+    mockedReadAssets.mockImplementation(async (path: string) => {
+        if (path.endsWith('bilibili.js')) {
+            return BILI_SOURCE;
+        }
+        if (path.endsWith('playlistout-bili.js')) {
+            return PLAYLIST_PLUGIN_SOURCE;
+        }
+        return PLAYLIST_JSON;
+    });
 }
 
 function setReadyPlugin(): void {
@@ -106,6 +120,7 @@ beforeEach(() => {
     setAssets();
     setReadyPlugin();
     setBothInstalled();
+    mockedGetAll.mockReturnValue([]);
     mockedGetLocalPlaylists.mockReturnValue([]);
 });
 
@@ -116,12 +131,12 @@ describe('seedBundledPlaylist', () => {
         // 两个插件源码都先落到临时文件，再按文件名交给安装器判类型
         expect(mockedWriteFile).toHaveBeenCalledWith(
             BILI_TMP,
-            PLUGIN_SOURCE,
+            BILI_SOURCE,
             'utf8',
         );
         expect(mockedWriteFile).toHaveBeenCalledWith(
             PLAYLIST_TMP,
-            PLUGIN_SOURCE,
+            PLAYLIST_PLUGIN_SOURCE,
             'utf8',
         );
         expect(mockedInstall).toHaveBeenCalledWith(BILI_TMP, {
@@ -146,14 +161,34 @@ describe('seedBundledPlaylist', () => {
         );
     });
 
-    it('已播种过：什么都不做', async () => {
+    it('已播种过：仍然核对插件，但不重复导歌单', async () => {
         mockedExists.mockResolvedValue(true);
 
         await seedBundledPlaylist();
 
-        expect(mockedInstall).not.toHaveBeenCalled();
+        // 插件每次启动都核对（APK 换了插件源码要能覆盖装上）
+        expect(mockedInstall).toHaveBeenCalledTimes(2);
+        expect(importPlaylist).not.toHaveBeenCalled();
         expect(mockedCreate).not.toHaveBeenCalled();
-        expect(mockedWriteFile).not.toHaveBeenCalled();
+        expect(mockedWriteFile).not.toHaveBeenCalledWith(
+            FLAG,
+            expect.anything(),
+            expect.anything(),
+        );
+    });
+
+    it('内置插件源码没变（hash 命中）：不重装', async () => {
+        mockedGetAll.mockReturnValue([
+            { platform: 'bilibili', hash: BILI_HASH },
+            { platform: 'PlaylistOut→B站', hash: PLAYLIST_PLUGIN_HASH },
+        ]);
+
+        await seedBundledPlaylist();
+
+        expect(mockedInstall).not.toHaveBeenCalled();
+        // 仍然按 platform 找到歌单插件把歌单导进去
+        expect(mockedGetByPlatform).toHaveBeenCalledWith('PlaylistOut→B站');
+        expect(importPlaylist).toHaveBeenCalledWith(PLAYLIST_JSON);
     });
 
     it('音源插件装失败：歌单照常播种（它只是可选音源）', async () => {

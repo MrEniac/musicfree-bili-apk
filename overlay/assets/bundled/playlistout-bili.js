@@ -20,7 +20,7 @@ const CryptoJs = require('crypto-js');
 
 const PLATFORM = 'PlaylistOut→B站';
 const BILI_PLATFORM = 'bilibili';
-const VERSION = '1.15.0';
+const VERSION = '1.15.1';
 
 /**
  * 内置手动指定：这些歌不参与搜索，永远用指定的 BV 号。
@@ -1941,7 +1941,7 @@ async function qqLyricFull(mid) {
       'https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=' +
         encodeURIComponent(mid) +
         '&format=json&nobase64=1',
-      { timeout: 8000, headers: { 'User-Agent': UA, Referer: 'https://y.qq.com' } }
+      { timeout: 5000, headers: { 'User-Agent': UA, Referer: 'https://y.qq.com' } }
     );
     var d = (res && res.data) || {};
     var lrc = typeof d.lyric === 'string' ? d.lyric : '';
@@ -1961,7 +1961,7 @@ async function neteaseLyricFull(id) {
   try {
     var res = await axios.get(
       'https://music.163.com/api/song/lyric?id=' + encodeURIComponent(id) + '&lv=1&kv=1&tv=-1',
-      { timeout: 8000, headers: { 'User-Agent': UA, Referer: 'https://music.163.com/' } }
+      { timeout: 5000, headers: { 'User-Agent': UA, Referer: 'https://music.163.com/' } }
     );
     var d = (res && res.data) || {};
     var lrc = d.lrc && typeof d.lrc.lyric === 'string' ? d.lrc.lyric : '';
@@ -1982,7 +1982,7 @@ async function qqSearchBest(title, artist) {
     var key = title + (artist ? ' ' + artist : '');
     var res = await axios.get(
       'https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg?key=' + encodeURIComponent(key) + '&format=json',
-      { timeout: 8000, headers: { 'User-Agent': UA, Referer: 'https://y.qq.com' } }
+      { timeout: 5000, headers: { 'User-Agent': UA, Referer: 'https://y.qq.com' } }
     );
     var list = res && res.data && res.data.data && res.data.data.song && res.data.data.song.itemlist;
     if (!list || !list.length) return null;
@@ -2015,7 +2015,7 @@ async function neteaseSearchBest(title, artist) {
   try {
     var res = await axios.get('https://music.163.com/api/search/get', {
       params: { s: title + (artist ? ' ' + artist : ''), type: 1, limit: 8, offset: 0 },
-      timeout: 10000,
+      timeout: 5000,
       headers: { 'User-Agent': UA, Referer: 'https://music.163.com/', Cookie: 'appver=2.0.2' },
     });
     var songs = (res && res.data && res.data.result && res.data.result.songs) || [];
@@ -2437,6 +2437,8 @@ async function getLyric(musicItem) {
   var originId = String(po.originalId || '').trim();
   var originPlat = String(po.originalPlatform || musicItem._originPlatform || '').toLowerCase();
   var offset = getLyricOffset(musicItem);
+  // App 取词预算 10 秒（core/lyric LYRIC_FETCH_TIMEOUT_MS），这里留 3 秒余量
+  var lyricDeadline = Date.now() + 7000;
   // 多P视频按分P自己的歌名找歌词
   var partTitle = await getPartTitle(musicItem);
   var baseTitle = partTitle ? stripPartSuffix(musicItem.title) : String(musicItem.title || '');
@@ -2476,6 +2478,7 @@ async function getLyric(musicItem) {
       var qqHits = [];
       var seenQ = {};
       for (var ci = 0; ci < cands.length; ci++) {
+        if (Date.now() > lyricDeadline) break;
         var rq = await qqSearchBest(cands[ci].title, cands[ci].artist);
         if (rq && rq.score >= MIN_SCORE && !seenQ[rq.id]) {
           seenQ[rq.id] = true;
@@ -2486,6 +2489,7 @@ async function getLyric(musicItem) {
         return b.score - a.score;
       });
       for (var qi = 0; qi < qqHits.length && !full; qi++) {
+        if (Date.now() > lyricDeadline) break;
         full = await qqLyricFull(qqHits[qi].id);
       }
 
@@ -2493,6 +2497,7 @@ async function getLyric(musicItem) {
         var neHits = [];
         var seenN = {};
         for (var cj = 0; cj < cands.length; cj++) {
+        if (Date.now() > lyricDeadline) break;
           var rn = await neteaseSearchBest(cands[cj].title, cands[cj].artist);
           if (rn && rn.score >= MIN_SCORE && !seenN[rn.id]) {
             seenN[rn.id] = true;
@@ -2503,6 +2508,7 @@ async function getLyric(musicItem) {
           return b.score - a.score;
         });
         for (var ni = 0; ni < neHits.length && !full; ni++) {
+        if (Date.now() > lyricDeadline) break;
           full = await neteaseLyricFull(neHits[ni].id);
         }
       }
@@ -2513,7 +2519,7 @@ async function getLyric(musicItem) {
     }
 
     // 外语歌词补翻译
-    if (lrc && !trans && isTranslationEnabled()) {
+    if (lrc && !trans && isTranslationEnabled() && Date.now() < lyricDeadline) {
       var origLines = parseLrc(lrc);
       var joined = origLines
         .map(function (l) {
@@ -2538,6 +2544,10 @@ async function getLyric(musicItem) {
     trans = shiftLrc(trans, offset);
   }
 
+  // 预算耗尽仍没拿到词：抛错让 App 不写「无歌词」缓存（它只在插件成功返回空时才记 miss），下次播放重试
+  if (!lrc && Date.now() > lyricDeadline) {
+    throw new Error('lyric budget exceeded');
+  }
   _lyricCache[cacheKey] = { lrc: lrc || '', trans: trans || '' };
   return trans ? { rawLrc: lrc, translation: trans } : { rawLrc: lrc || '' };
 }

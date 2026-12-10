@@ -1,6 +1,7 @@
 /**
- * 内置资源播种：首次启动把随包携带的插件装进插件目录，并把内置歌单导入成一个本地歌单
- * 全程静默、只跑一次（标记文件兜底）；任何一步失败都不影响启动，用户仍可在插件页手动安装 / 导入
+ * 内置资源播种：装随包携带的插件，并把内置歌单导入成一个本地歌单
+ * 插件每次启动都核对（APK 换了插件源码要能覆盖装上）；歌单只导一次（标记文件兜底）
+ * 全程静默；任何一步失败都不影响启动，用户仍可在插件页手动安装 / 导入
  */
 import {
     exists,
@@ -8,6 +9,7 @@ import {
     unlink,
     writeFile,
 } from '@dr.pogodin/react-native-fs';
+import CryptoJS from 'crypto-js';
 
 import { playlist } from '@/core/playlist';
 import { pluginManager } from '@/core/plugin';
@@ -29,18 +31,28 @@ const BUNDLED_PLUGINS: readonly { asset: string; fileName: string }[] = [
 const PLAYLIST_PLUGIN_INDEX = 1;
 /** 随包携带的歌单（已匹配好 B站视频，导入不触发搜索） */
 const PLAYLIST_ASSET = 'bundled/playlist.json';
-/** 播种完成标记：存在即不再跑 */
+/** 播种完成标记：存在即不再导歌单 */
 const FLAG_FILE = `${basePath}/bundled-playlist.done`;
 /** 内置歌单建成后的标题 */
 const PLAYLIST_TITLE = '分享歌单（B站音源）';
 
-/** 逐个装内置插件；返回歌单插件装上的 platform（它失败则返回 null） */
-async function installBundledPlugins(): Promise<string | null> {
+/** 逐个核对内置插件；返回歌单插件的 platform（它不可用时返回 null） */
+async function ensureBundledPlugins(): Promise<string | null> {
     let playlistPlatform: string | null = null;
     for (const [index, { asset, fileName }] of BUNDLED_PLUGINS.entries()) {
+        const source = await readFileAssets(asset);
+        // 已装的就是这份源码（插件 hash = SHA256(源码)）：跳过，免得每次启动都重写文件
+        const installed = pluginManager
+            .getAll()
+            .find(plugin => plugin.hash === CryptoJS.SHA256(source).toString());
+        if (installed) {
+            if (index === PLAYLIST_PLUGIN_INDEX) {
+                playlistPlatform = installed.platform;
+            }
+            continue;
+        }
         // 安装器只收路径，先把 assets 里的源码落到私有目录临时文件
         const tmpFile = `${basePath}/bundled-${fileName}`;
-        const source = await readFileAssets(asset);
         await writeFile(tmpFile, source, 'utf8');
         try {
             const results = await pluginManager.installFromFile(tmpFile, {
@@ -82,12 +94,12 @@ async function importBundledPlaylist(
     }
 }
 
-/** 首次启动播种：装内置插件 + 建歌单导入内置曲目；恒 resolve */
+/** 启动播种：核对内置插件 +（首次）建歌单导入内置曲目；恒 resolve */
 export async function seedBundledPlaylist(): Promise<void> {
+    const platform = await ensureBundledPlugins();
     if (await exists(FLAG_FILE)) {
         return;
     }
-    const platform = await installBundledPlugins();
     if (!platform) {
         return;
     }
