@@ -45,7 +45,8 @@ jobs:
         working-directory: .work/src
         run: npm ci --no-audit --no-fund
 
-      - name: 校验随包插件与歌单
+      - name: 校验随包插件与歌单（联网，失败不挡构建）
+        continue-on-error: true
         run: |
           node tools/verify-plugin.cjs .work/src
           node tools/verify-bilibili-plugin.cjs .work/src
