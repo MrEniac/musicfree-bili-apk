@@ -22,9 +22,9 @@
 
 | 机型 | 文件 | 大小 |
 |---|---|---|
-| 近几年的大部分手机（64 位 ARM） | [MusicFree-1.0.1-B站歌单版-arm64-v8a.apk](https://github.com/MrEniac/musicfree-bili-apk/raw/main/release/android/MusicFree-1.0.1-B%E7%AB%99%E6%AD%8C%E5%8D%95%E7%89%88-arm64-v8a.apk) | 27 MB |
-| 不确定机型 / 想一次装全 | [MusicFree-1.0.1-B站歌单版-universal.apk](https://github.com/MrEniac/musicfree-bili-apk/raw/main/release/android/MusicFree-1.0.1-B%E7%AB%99%E6%AD%8C%E5%8D%95%E7%89%88-universal.apk) | 53 MB |
-| 模拟器 / x86 平板 | [MusicFree-1.0.1-B站歌单版-x86_64.apk](https://github.com/MrEniac/musicfree-bili-apk/raw/main/release/android/MusicFree-1.0.1-B%E7%AB%99%E6%AD%8C%E5%8D%95%E7%89%88-x86_64.apk) | 28 MB |
+| 近几年的大部分手机（64 位 ARM） | [MusicFree-1.0.1-B站歌单版-arm64-v8a.apk](https://github.com/MrEniac/musicfree-bili-apk/raw/main/release/android/MusicFree-1.0.1-B%E7%AB%99%E6%AD%8C%E5%8D%95%E7%89%88-arm64-v8a.apk) | 27 MiB |
+| 不确定机型 / 想一次装全 | [MusicFree-1.0.1-B站歌单版-universal.apk](https://github.com/MrEniac/musicfree-bili-apk/raw/main/release/android/MusicFree-1.0.1-B%E7%AB%99%E6%AD%8C%E5%8D%95%E7%89%88-universal.apk) | 67 MiB |
+| 模拟器 / x86 平板 | [MusicFree-1.0.1-B站歌单版-x86_64.apk](https://github.com/MrEniac/musicfree-bili-apk/raw/main/release/android/MusicFree-1.0.1-B%E7%AB%99%E6%AD%8C%E5%8D%95%E7%89%88-x86_64.apk) | 28 MiB |
 
 1. 先卸载手机上已有的官方 MusicFree（签名不同，不能覆盖安装）
 2. 装对应 ABI 的 APK
@@ -81,6 +81,9 @@ powershell -ExecutionPolicy Bypass -File desktop\scripts\build.ps1
   插件取流 / 取词时按这个分P走（安卓沙箱没有桌面版那套插件 KV 存储，所以不靠插件记）。
   逻辑收在 `biliPart.ts`（能力探测 / 读写分P / 文案）+ `useBiliPartAction.ts`（动作），
   `MusicItemOptionsPanel.tsx` 只挂一行入口。
+- **播放队列分 P**：点 B 站条目旁的箭头展开或收起分 P，点一 P 立即播放。
+  列表循环时，「下一曲」和自然播完都会先进入同一视频的下一 P，最后一 P 播完后进入队列下一首。
+  随机模式按歌曲切换，单曲循环自然播完会重播当前分 P。
 - **歌词打通**：App 给插件取词的预算是 10 秒，原插件回退路径最多 10 个候选 × 8–10 秒，慢网必超时 →「没歌词」；
   并且插件**成功返回空歌词**时 App 会写 24 小时负缓存，旧标记会让新版也一直没词。本仓库做了四件事：
   1. 取词提速补丁：回退搜索加 7 秒总预算、单请求超时降到 5 秒
@@ -260,9 +263,8 @@ $env:MUSICFREE_SKIP_INSTALLER='1'; powershell -ExecutionPolicy Bypass -File desk
 
 ## 隐私
 
-- 仓库里**不含**任何个人数据：没有歌单、播放记录、插件配置、缓存，也没有手动指定的歌曲
-- 你的歌单只存在于本地 `overlay/assets/bundled/playlist.json`（已 gitignore）和构建出来的 APK 里
-- 要公开分发 APK，请先确认 APK 里的歌单可以公开
+- 本地的独立歌单文件 `overlay/assets/bundled/playlist.json` 由 Git 忽略。
+- 本仓库提供的 B 站歌单版 APK 内嵌构建时使用的歌单，APK 持有者可以读取该歌单。
 
 ## 许可
 

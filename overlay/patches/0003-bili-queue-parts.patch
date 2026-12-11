@@ -1,0 +1,660 @@
+diff --git a/src/core/lyric/fileStore.ts b/src/core/lyric/fileStore.ts
+--- a/src/core/lyric/fileStore.ts
++++ b/src/core/lyric/fileStore.ts
+@@ -22,6 +22,7 @@
+     writeFile,
+ } from '@dr.pogodin/react-native-fs';
+ 
++import { selectedBiliCid } from '@/infra/biliParts';
+ import { lyricDir } from '@/infra/paths';
+ import { mediaHash } from '@/utils/media';
+ 
+@@ -187,13 +188,23 @@
+ 
+ // —— 缓存 ——
+ 
++function lyricCacheHash(ref: MediaRef): string {
++    const cid = selectedBiliCid(ref);
++    return cid == null
++        ? mediaHash(ref)
++        : mediaHash({
++              platform: ref.platform,
++              id: JSON.stringify([ref.id, cid]),
++          });
++}
++
+ /**
+  * 查某个身份的歌词缓存
+  * 命中时 touch mtime，使 mtime 表示「最后使用时间」——淘汰按最旧优先才等于近似 LRU；
+  * 用写入时间排序会把「常听但很久以前缓存的歌」当成最冷的先淘汰
+  */
+ export async function readCachedLyric(ref: MediaRef): Promise<CacheLookup> {
+-    const hash = mediaHash(ref);
++    const hash = lyricCacheHash(ref);
+     const textPath = `${CACHE_DIR}/${hash}.json`;
+     const result = await readStored(textPath, decodeCachedLyric);
+     if (result.status === 'ok') {
+@@ -224,7 +235,7 @@
+     ref: MediaRef,
+     lyric: RawLyric,
+ ): Promise<void> {
+-    const hash = mediaHash(ref);
++    const hash = lyricCacheHash(ref);
+     await ensureDir(CACHE_DIR);
+     await writeFile(`${CACHE_DIR}/${hash}.json`, JSON.stringify(lyric), 'utf8');
+     await removeQuietly(`${CACHE_DIR}/${hash}.none`);
+@@ -238,7 +249,7 @@
+  * 整体 best-effort：记不上负缓存只是下次多请求一次，不值得打断取词
+  */
+ export async function writeCachedMiss(ref: MediaRef): Promise<void> {
+-    const hash = mediaHash(ref);
++    const hash = lyricCacheHash(ref);
+     try {
+         await ensureDir(CACHE_DIR);
+         await writeFile(`${CACHE_DIR}/${hash}.none`, '', 'utf8');
+diff --git a/src/core/lyric/index.ts b/src/core/lyric/index.ts
+--- a/src/core/lyric/index.ts
++++ b/src/core/lyric/index.ts
+@@ -3,6 +3,7 @@
+  * 取词优先用户手动关联的歌词，否则走当前歌所属插件（本地歌经 localPlugin 同一条）；解析走 parser（纯计算）
+  * 插件词经 fileStore 的文件缓存，命中即不联网——离线仍有词，插件失效后听过的歌也还留着
+  */
++import { selectedBiliCid } from '@/infra/biliParts';
+ import { withTimeout } from '@/infra/timer';
+ import {
+     isSameMediaRef,
+@@ -190,7 +191,8 @@
+         if (
+             item &&
+             this.#currentRef &&
+-            isSameMediaRef(item, this.#currentRef)
++            isSameMediaRef(item, this.#currentRef) &&
++            selectedBiliCid(item) === selectedBiliCid(this.#currentRef)
+         ) {
+             const previous = this.#currentRef;
+             this.#currentRef = item;
+diff --git a/src/core/player/slots.test.ts b/src/core/player/slots.test.ts
+--- a/src/core/player/slots.test.ts
++++ b/src/core/player/slots.test.ts
+@@ -122,9 +122,16 @@
+ // slots → sourceCache → infra/storage → MMKV / react-native-fs 全是原生依赖；
+ // slots 只用到其中一个纯函数，mock 这一层即可切断整条链
+ jest.mock('./sourceCache', () => ({
+-    sourceCacheKey: (item: { platform: string; id: string }, quality: string) =>
+-        `${item.platform}:${item.id}:${quality}`,
++    sourceCacheKey: (
++        item: { platform: string; id: string; _biliPart?: { cid: number } },
++        quality: string,
++    ) =>
++        `${item.platform}:${item.id}:${quality}` +
++        (item._biliPart ? `:${item._biliPart.cid}` : ''),
+ }));
++jest.mock('axios', () => ({ get: jest.fn() }));
++
++import axios from 'axios';
+ 
+ import { audioEngine, StreamType } from '@/native/audioEngine';
+ import { LOCAL_MEDIA_PLATFORM } from '@/utils/media';
+@@ -2302,3 +2309,123 @@
+         });
+     });
+ });
++
++describe('B 站分 P 的队列推进', () => {
++    const partsResponse = {
++        data: {
++            data: {
++                pages: [
++                    { cid: 301, part: '第一 P', duration: 120 },
++                    { cid: 302, part: '第二 P', duration: 180 },
++                    { cid: 303, part: '第三 P', duration: 240 },
++                ],
++            },
++        },
++    };
++    const bili = (id: string): MusicItem => ({
++        ...track(id),
++        platform: 'bilibili',
++        bvid: 'BV' + id,
++    });
++
++    it('手动下一曲先播同一项的下一 P，最后一 P 后切到下一首', async () => {
++        jest.mocked(axios.get).mockResolvedValueOnce(partsResponse);
++        const item = bili('manual');
++        const { controller, hooks } = makeController(
++            RepeatMode.Queue,
++            {},
++            makeQueue([item, B]),
++        );
++        await controller.setup();
++        await controller.play(item);
++        await controller.skipToNext();
++        expect(lastSetAudio().item).toMatchObject({
++            id: item.id,
++            duration: 180,
++        });
++        expect(hooks.onCurrentChange).toHaveBeenLastCalledWith(
++            expect.objectContaining({ cid: 302 }),
++        );
++        await controller.skipToNext();
++        expect(lastSetAudio().item).toMatchObject({
++            id: item.id,
++            duration: 240,
++        });
++        await controller.skipToNext();
++        expect(lastSetAudio().item.id).toBe(B.id);
++        expect(axios.get).toHaveBeenCalledTimes(1);
++    });
++
++    it('默认按条目已有的 CID 开始，曲终继续同一视频的下一 P', async () => {
++        jest.mocked(axios.get).mockResolvedValueOnce(partsResponse);
++        const item = { ...bili('auto'), cid: 302 };
++        const { controller, hooks } = makeController(
++            RepeatMode.Queue,
++            {},
++            makeQueue([item, B]),
++        );
++        await controller.setup();
++        await controller.play(item);
++        expect(lastSetAudio().next).toBeNull();
++        await flush();
++        const next = engine.setNext.mock.calls.at(-1)?.[0];
++        expect(next).toMatchObject({ id: item.id, duration: 240 });
++        capturedAudioEnd()(lastSetAudio().item, next ?? null);
++        await flush();
++        expect(hooks.onCurrentChange).toHaveBeenLastCalledWith(
++            expect.objectContaining({ cid: 303 }),
++        );
++        expect(engine.setNext).toHaveBeenLastCalledWith(
++            expect.objectContaining({ id: B.id }),
++        );
++    });
++
++    it('随机播放时手动下一曲直接走队列顺序', async () => {
++        const item = bili('shuffle');
++        const { controller } = makeController(
++            RepeatMode.Shuffle,
++            {},
++            makeQueue([item, B]),
++        );
++        await controller.setup();
++        await controller.play(item);
++        await controller.skipToNext();
++        expect(lastSetAudio().item.id).toBe(B.id);
++        expect(axios.get).not.toHaveBeenCalled();
++    });
++
++    it('顺序播放遇到分 P 查询失败时回退到下一首', async () => {
++        jest.mocked(axios.get).mockRejectedValueOnce(new Error('offline'));
++        const item = bili('offline');
++        const { controller } = makeController(
++            RepeatMode.Queue,
++            {},
++            makeQueue([item, B]),
++        );
++        await controller.setup();
++        await controller.play(item);
++        await controller.skipToNext();
++        expect(lastSetAudio().item.id).toBe(B.id);
++    });
++
++    it('单曲循环仍可手动下一 P，自然结束则重复当前 P', async () => {
++        jest.mocked(axios.get).mockResolvedValueOnce(partsResponse);
++        const item = bili('single');
++        const { controller } = makeController(
++            RepeatMode.Single,
++            {},
++            makeQueue([item]),
++        );
++        await controller.setup();
++        await controller.play(item);
++        await controller.skipToNext();
++        expect(lastSetAudio().item).toMatchObject({
++            id: item.id,
++            duration: 180,
++        });
++        expect(lastSetAudio().next).toMatchObject({
++            id: item.id,
++            duration: 180,
++        });
++    });
++});
+diff --git a/src/core/player/slots.ts b/src/core/player/slots.ts
+--- a/src/core/player/slots.ts
++++ b/src/core/player/slots.ts
+@@ -1,3 +1,10 @@
++import {
++    cachedBiliParts,
++    canHaveBiliParts,
++    loadBiliParts,
++    nextBiliPart,
++    selectedBiliCid,
++} from '@/infra/biliParts';
+ import { os } from '@/infra/device';
+ import { delay } from '@/infra/timer';
+ import {
+@@ -93,6 +100,7 @@
+ 
+     #current: Slot | null = null;
+     #next: Slot | null = null;
++    readonly #loadingParts = new WeakSet<Slot>();
+     /** 单调递增 slotId 分配器（从 1 起；勿 ≤0，原生缺省 -1 表「无」） */
+     #slotSeq = 0;
+     /** 播放意图；含义与写入方见 Intent */
+@@ -320,7 +328,7 @@
+         });
+     }
+ 
+-    /** 跳下一首：无视 Single，永远前进一格（环绕） */
++    /** 手动前进：非随机时先播下一 P，然后在队列内环绕（含单曲循环）。 */
+     skipToNext(): Promise<void> {
+         return this.#reconcile(async () => {
+             this.#onUserCommand();
+@@ -654,7 +662,7 @@
+             this.#intent = isStoppedRejection(e) ? 'stopped' : prevIntent;
+             return { status: 'failed' };
+         }
+-        this.#hooks.onCurrentChange(item);
++        this.#publishCurrent(current);
+         return { status: 'loaded', slotId: current.slotId };
+     }
+ 
+@@ -673,9 +681,10 @@
+             // 没有逻辑 next：队列已耗尽，停止
+             const pauseAfterCurrent = this.#pauseAfterCurrent;
+             this.#commitPauseAfterCurrent(false); // 一次性：无论走哪条分支都消费掉
+-            if (this.#next) {
++            const next = this.#next ?? (await this.#nextAfterPartLookup());
++            if (next) {
+                 await this.#setCurrent(
+-                    this.#next.item,
++                    next.item,
+                     pauseAfterCurrent ? 'paused' : 'playing',
+                 );
+             } else {
+@@ -694,7 +703,7 @@
+         this.#current = current;
+         this.#next = this.#nextSlotFor(current.item);
+         // native 已晋升，current 是既成事实；补 next 失败只退化为曲尾重载，不能阻断 current 发布
+-        this.#hooks.onCurrentChange(current.item);
++        this.#publishCurrent(current);
+         await audioEngine.setNext(this.#nextForNative()).catch(() => undefined);
+         // 晋升项源失败时由原生补发 onError(current)，统一交给 #recoverCurrent 恢复，不在此主动路由
+     }
+@@ -707,6 +716,19 @@
+         }
+         const idx = this.#queue.indexOf(cur.item);
+         let target: MusicItem | undefined;
++        if (
++            delta > 0 &&
++            idx >= 0 &&
++            canHaveBiliParts(cur.item) &&
++            this.#hooks.getRepeatMode() !== RepeatMode.Shuffle
++        ) {
++            const info = await this.#readBiliParts(cur.item);
++            target = (info && nextBiliPart(cur.item, info)) ?? undefined;
++        }
++        if (target) {
++            await this.#playSkipTarget(target, delta);
++            return;
++        }
+         if (idx < 0) {
+             // 当前曲已不在队列（播放中被移出后自然晋升而来）：没有相对位置可走，上 / 下一首都回到队首
+             target = this.#queue.at(0);
+@@ -717,15 +739,19 @@
+                     : this.#queue.prevIndexOf(idx);
+             target = targetIdx !== null ? this.#queue.at(targetIdx) : undefined;
+         }
+-        if (!target) {
+-            return;
+-        }
++        if (target) {
++            await this.#playSkipTarget(target, delta);
++        }
++    }
++
++    async #playSkipTarget(target: MusicItem, delta: number): Promise<void> {
+         // 目标正是已预取的 #next（非 Single 前进常见）→ 复用其 slot 保 slotId 一致 → Android 快路径无缝
+         // 预取时拉源失败的不复用：复用会把那次失败原样带过来，换新身份当场重拉
+         if (
+             delta > 0 &&
+             this.#next &&
+-            isSameMediaRef(this.#next.item, target) &&
++            this.#next.cacheKey ===
++                sourceCacheKey(target, this.#next.quality) &&
+             !this.#prefetchFailedSlots.has(this.#next.slotId)
+         ) {
+             await this.#advanceToPrefetched();
+@@ -760,7 +786,7 @@
+             this.#intent = prevIntent;
+             return;
+         }
+-        this.#hooks.onCurrentChange(promoted.item);
++        this.#publishCurrent(promoted);
+     }
+ 
+     /** 当前曲失败恢复：按错误码最多重解析一次，否则读策略停 / 跳 */
+@@ -899,6 +925,7 @@
+             return;
+         }
+         this.#next = this.#nextSlotFor(cur.item);
++        this.#warmBiliParts(cur);
+         await audioEngine.setNext(this.#nextForNative());
+     }
+ 
+@@ -1019,7 +1046,52 @@
+         await audioEngine.stop();
+     }
+ 
+-    /** 算 current 之后该播哪首：Single=同曲；其余=队列下一格（环绕）；不在队列返 null */
++    #readBiliParts(item: MusicItem) {
++        const cached = cachedBiliParts(item);
++        return cached === undefined ? loadBiliParts(item) : cached;
++    }
++
++    async #nextAfterPartLookup(): Promise<Slot | null> {
++        const current = this.#current;
++        if (
++            !current ||
++            this.#hooks.getRepeatMode() !== RepeatMode.Queue ||
++            !canHaveBiliParts(current.item) ||
++            !this.#queue.has(current.item)
++        ) {
++            return null;
++        }
++        await this.#readBiliParts(current.item);
++        return this.#nextSlotFor(current.item);
++    }
++
++    #publishCurrent(slot: Slot): void {
++        this.#hooks.onCurrentChange(slot.item);
++        this.#warmBiliParts(slot);
++    }
++
++    /** 查询期间不把下一首下发给 native，避免它先于下一 P 晋升。 */
++    #warmBiliParts(slot: Slot): void {
++        if (
++            this.#hooks.getRepeatMode() !== RepeatMode.Queue ||
++            !this.#queue.has(slot.item) ||
++            cachedBiliParts(slot.item) !== undefined ||
++            this.#loadingParts.has(slot)
++        ) {
++            return;
++        }
++        this.#loadingParts.add(slot);
++        loadBiliParts(slot.item).then(() => {
++            this.#loadingParts.delete(slot);
++            this.#reconcile(async () => {
++                if (this.#current === slot && !this.#next) {
++                    await this.#refreshNext();
++                }
++            });
++        });
++    }
++
++    /** 顺序播放先算下一 P，最后一 P 后回到普通队列。 */
+     #computeNext(currentItem: MusicItem): MusicItem | null {
+         if (this.#queue.isEmpty()) {
+             return null;
+@@ -1028,8 +1100,21 @@
+         if (idx < 0) {
+             return null;
+         }
+-        if (this.#hooks.getRepeatMode() === RepeatMode.Single) {
+-            return this.#queue.at(idx) ?? null;
++        const mode = this.#hooks.getRepeatMode();
++        if (mode === RepeatMode.Single) {
++            return selectedBiliCid(currentItem) == null
++                ? this.#queue.at(idx) ?? null
++                : currentItem;
++        }
++        if (mode === RepeatMode.Queue) {
++            const info = cachedBiliParts(currentItem);
++            if (info === undefined) {
++                return null;
++            }
++            const part = info && nextBiliPart(currentItem, info);
++            if (part) {
++                return part;
++            }
+         }
+         const nextIdx = this.#queue.nextIndexOf(idx);
+         return nextIdx !== null ? this.#queue.at(nextIdx) ?? null : null;
+diff --git a/src/core/player/sourceCache.ts b/src/core/player/sourceCache.ts
+--- a/src/core/player/sourceCache.ts
++++ b/src/core/player/sourceCache.ts
+@@ -1,3 +1,4 @@
++import { selectedBiliCid } from '@/infra/biliParts';
+ import { getObject, getOrCreateMMKV, setObject } from '@/infra/storage';
+ import { isQualityKey } from '@/utils/media';
+ 
+@@ -25,7 +26,10 @@
+  * 与 mediaKey 一样用 JSON 编码防撞键
+  */
+ export function sourceCacheKey(ref: MediaRef, quality: QualityKey): string {
+-    return JSON.stringify([ref.platform, ref.id, quality]);
++    const cid = selectedBiliCid(ref);
++    return cid == null
++        ? JSON.stringify([ref.platform, ref.id, quality])
++        : JSON.stringify([ref.platform, ref.id, quality, String(cid)]);
+ }
+ 
+ /** 插件未声明 maxAge 时的默认缓存时长（秒） */
+diff --git a/src/core/player/sourceResolver.ts b/src/core/player/sourceResolver.ts
+--- a/src/core/player/sourceResolver.ts
++++ b/src/core/player/sourceResolver.ts
+@@ -2,6 +2,7 @@
+ import CryptoJS from 'crypto-js';
+ import { URL as WhatwgURL } from 'react-native-url-polyfill';
+ 
++import { selectedBiliCid } from '@/infra/biliParts';
+ import { getNetworkClass, onNetworkClassChange } from '@/infra/network';
+ import { delay, TimeoutError, withTimeout } from '@/infra/timer';
+ import { StreamType, type AudioSource } from '@/native/audioEngine';
+@@ -246,7 +247,8 @@
+         const deadline = Date.now() + RESOLVE_BUDGET_MS;
+         // 显式路径优先，其次下载、扫描候选；同路径只探测一次，保留已知音质
+         const preferredLocalPath = opts?.preferredLocalPath;
+-        const anchored = this.#mediaMeta.getLocalFiles(item);
++        const isPart = selectedBiliCid(item) != null;
++        const anchored = isPart ? [] : this.#mediaMeta.getLocalFiles(item);
+         const localCandidates = [
+             ...(preferredLocalPath
+                 ? [
+@@ -281,7 +283,7 @@
+             const candidate = await this.#select(
+                 item,
+                 quality,
+-                opts ?? {},
++                isPart ? { ...opts, allowSimilarFallback: false } : opts ?? {},
+                 deadline,
+             );
+             if (
+diff --git a/src/i18n/locales/en-US.json b/src/i18n/locales/en-US.json
+--- a/src/i18n/locales/en-US.json
++++ b/src/i18n/locales/en-US.json
+@@ -611,7 +611,13 @@
+             "title": "Queue is empty",
+             "description": "Songs you add will show up here"
+         },
+-        "a11y": {
++        "parts": {
++            "single": "This video has one part",
++            "failed": "Could not load video parts"
++        },
++        "a11y": {
++            "expandParts": "Expand parts for {title}",
++            "collapseParts": "Collapse parts for {title}",
+             "remove": "Remove {title}"
+         }
+     },
+diff --git a/src/i18n/locales/zh-CN.json b/src/i18n/locales/zh-CN.json
+--- a/src/i18n/locales/zh-CN.json
++++ b/src/i18n/locales/zh-CN.json
+@@ -575,7 +575,13 @@
+             "title": "播放队列为空",
+             "description": "添加歌曲后会显示在这里"
+         },
+-        "a11y": {
++        "parts": {
++            "single": "这个视频只有一 P",
++            "failed": "分 P 加载失败"
++        },
++        "a11y": {
++            "expandParts": "展开 {title} 的分 P",
++            "collapseParts": "收起 {title} 的分 P",
+             "remove": "移除 {title}"
+         }
+     },
+diff --git a/src/i18n/locales/zh-TW.json b/src/i18n/locales/zh-TW.json
+--- a/src/i18n/locales/zh-TW.json
++++ b/src/i18n/locales/zh-TW.json
+@@ -575,7 +575,13 @@
+             "title": "播放佇列為空",
+             "description": "加入歌曲後會顯示在這裡"
+         },
+-        "a11y": {
++        "parts": {
++            "single": "這個影片只有一 P",
++            "failed": "分 P 載入失敗"
++        },
++        "a11y": {
++            "expandParts": "展開 {title} 的分 P",
++            "collapseParts": "收起 {title} 的分 P",
+             "remove": "移除 {title}"
+         }
+     },
+diff --git a/src/widgets/overlays/PlayQueuePanel.tsx b/src/widgets/overlays/PlayQueuePanel.tsx
+--- a/src/widgets/overlays/PlayQueuePanel.tsx
++++ b/src/widgets/overlays/PlayQueuePanel.tsx
+@@ -6,7 +6,7 @@
+  * 队列可被逐行删空（删除不关面板），故空态可达：内容区改显 ContentUnavailable
+  */
+ import { FlashList } from '@shopify/flash-list';
+-import { memo, useCallback, useMemo } from 'react';
++import { memo, useCallback, useMemo, useState } from 'react';
+ import { StyleSheet, View, useWindowDimensions } from 'react-native';
+ 
+ import { definePanel, useOverlayStatus } from '@/components/overlay';
+@@ -31,8 +31,11 @@
+ import { borderWidth, layout, space, useColors } from '@/design';
+ import { useOrientation } from '@/hooks/useOrientation';
+ import { useT } from '@/i18n';
++import { canHaveBiliParts, selectedBiliCid } from '@/infra/biliParts';
+ import { isSameMediaRef, mediaKey } from '@/utils/media';
+ import { firstNonBlank } from '@/utils/text';
++
++import { QueueBiliParts } from './QueueBiliParts';
+ 
+ import type { OverlayProps } from '@/components/overlay';
+ import type { IconName } from '@/components/ui/icons.generated';
+@@ -59,6 +62,8 @@
+     isCurrent: boolean;
+     /** 当前曲且引擎正在播放：律动条跳动（暂停时静止）；非当前曲恒 false */
+     playing: boolean;
++    expanded: boolean;
++    onToggleParts: (item: MusicItem) => void;
+     onPlay: (item: MusicItem) => void;
+     onRemove: (item: MusicItem) => void;
+ }
+@@ -72,6 +77,8 @@
+         item,
+         isCurrent,
+         playing,
++        expanded,
++        onToggleParts,
+         onPlay,
+         onRemove,
+     }: QueueRowProps) {
+@@ -117,6 +124,21 @@
+                 }
+                 trailing={
+                     <Box row align="center" gap="xs">
++                        {canHaveBiliParts(item) ? (
++                            <IconButton
++                                icon={
++                                    expanded ? 'chevron-down' : 'chevron-right'
++                                }
++                                size="sm"
++                                accessibilityLabel={t(
++                                    expanded
++                                        ? 'playQueuePanel.a11y.collapseParts'
++                                        : 'playQueuePanel.a11y.expandParts',
++                                    { title },
++                                )}
++                                onPress={() => onToggleParts(item)}
++                            />
++                        ) : null}
+                         <Tag label={item.platform} />
+                         <IconButton
+                             icon="x"
+@@ -142,6 +164,9 @@
+         prev.item.platform === next.item.platform &&
+         prev.isCurrent === next.isCurrent &&
+         prev.playing === next.playing &&
++        prev.expanded === next.expanded &&
++        prev.onToggleParts === next.onToggleParts &&
++        canHaveBiliParts(prev.item) === canHaveBiliParts(next.item) &&
+         prev.onPlay === next.onPlay &&
+         prev.onRemove === next.onRemove,
+ );
+@@ -154,6 +179,11 @@
+     const orientation = useOrientation();
+     const { height: windowHeight } = useWindowDimensions();
+     const queue = useQueue();
++    const [expandedKey, setExpandedKey] = useState<string | null>(null);
++    const toggleParts = useCallback((item: MusicItem) => {
++        const key = mediaKey(item);
++        setExpandedKey(expanded => (expanded === key ? null : key));
++    }, []);
+     const current = useCurrentMusic();
+     const repeatMode = useRepeatMode();
+     const playbackState = usePlaybackState();
+@@ -196,17 +226,28 @@
+     const renderItem = useCallback(
+         ({ item }: { item: MusicItem }) => {
+             const rowCurrent = current != null && isSameMediaRef(item, current);
++            const expanded = expandedKey === mediaKey(item);
+             return (
+-                <QueueRow
+-                    item={item}
+-                    isCurrent={rowCurrent}
+-                    playing={rowCurrent && isPlaying}
+-                    onPlay={playItem}
+-                    onRemove={removeItem}
+-                />
++                <View>
++                    <QueueRow
++                        item={rowCurrent ? current : item}
++                        isCurrent={rowCurrent}
++                        playing={rowCurrent && isPlaying}
++                        expanded={expanded}
++                        onToggleParts={toggleParts}
++                        onPlay={playItem}
++                        onRemove={removeItem}
++                    />
++                    {expanded ? (
++                        <QueueBiliParts
++                            item={item}
++                            current={rowCurrent ? current : null}
++                        />
++                    ) : null}
++                </View>
+             );
+         },
+-        [current, isPlaying, playItem, removeItem],
++        [current, expandedKey, isPlaying, playItem, removeItem, toggleParts],
+     );
+ 
+     return (
+@@ -264,6 +305,10 @@
+                         extraData={JSON.stringify([
+                             current ? mediaKey(current) : null,
+                             isPlaying,
++                            expandedKey,
++                            current
++                                ? selectedBiliCid(current) ?? current.cid
++                                : null,
+                         ])}
+                         initialScrollIndex={initialScrollIndex}
+                         keyExtractor={mediaKey}
